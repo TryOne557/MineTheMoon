@@ -17,9 +17,9 @@ public class Miner : MonoBehaviour
     [SerializeField] Transform drillBit;         // wird mit dem Bohrkopf-Upgrade grösser
     [SerializeField] float reach = 5f;           // vom Spieler aus gemessen
     [SerializeField] float digSpeed = 0.8f;      // Abbau pro Sekunde in Stein mit der Start-Spitzhacke
-    [SerializeField] float drillMultiplier = 4f; // Bohrer ab Werk ≈ Spitzhacke Stufe 4–5, danach eigene Upgrades
+    [SerializeField] float drillMultiplier = 2f; // Bohrer ab Werk etwa so stark wie eine gut ausgebaute Spitzhacke
     [SerializeField] float swingDuration = 0.45f;
-    [SerializeField] float laserDigSpeed = 6f;   // viel stärker als jeder Bohrer
+    [SerializeField] float laserDigSpeed = 3f;   // stärker als jeder Bohrer
     [SerializeField] float laserHeatTime = 8f;   // so lange am Stück, dann überhitzt
     [SerializeField] float laserCoolTime = 5f;   // vom vollen Überhitzen bis wieder bereit
 
@@ -31,8 +31,8 @@ public class Miner : MonoBehaviour
 
     // Bohrer-Stufen: Handbohrer -> Schwerlastbohrer -> Plasmabohrer (Tempo-Faktor, extra Radius, Gehäusefarbe)
     public static readonly string[] DrillTierNames = { "Bohrer", "Schwerlastbohrer", "Plasmabohrer" };
-    static readonly float[] DrillTierPower = { 1f, 2.5f, 6f };
-    static readonly float[] DrillTierRadius = { 0f, 0.5f, 1f };
+    static readonly float[] DrillTierPower = { 1f, 1.3f, 1.7f }; // flach: mehr Tempo frisst sonst alles mit einem Klick
+    static readonly float[] DrillTierRadius = { 0f, 0.3f, 0.6f };
     static readonly Color[] DrillTierTint = { Color.white, new(1f, 0.45f, 0.3f), new(0.4f, 0.9f, 1f) };
 
     // Winkel (Ruhe, Ausholen, Schlag): Third Person von der Schulter, Ich-Perspektive wie in Minecraft schräg nach oben
@@ -210,7 +210,9 @@ public class Miner : MonoBehaviour
         }
         drill.localRotation = Quaternion.Euler(FirstPersonView ? 0f : 10f, 0f, 0f);
         drillBit.localRotation = Quaternion.Euler(90f, 0f, 0f) * Quaternion.Euler(0f, drillSpin, 0f); // nur der Kopf dreht
-        drillBit.localScale = bitBaseScale * ((DrillRadius + DrillTierRadius[DrillTier]) / BaseDigRadius); // grösserer Bohrkopf sichtbar
+        // Grösserer Bohrkopf sichtbar, aber gedämpft, damit er nicht das halbe Bild verdeckt
+        float ratio = (DrillRadius + DrillTierRadius[DrillTier]) / BaseDigRadius;
+        drillBit.localScale = bitBaseScale * (1f + (ratio - 1f) * 0.35f);
     }
 
     float SwingAngle(float p)
