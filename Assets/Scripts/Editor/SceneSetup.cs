@@ -77,6 +77,59 @@ public static class SceneSetup
         visor.transform.localScale = new Vector3(0.5f, 0.22f, 0.1f);
         visor.GetComponent<Renderer>().sharedMaterial = Mat("Visor", new Color(0.1f, 0.3f, 0.8f));
 
+        // Rechte Hand: sitzt an der Schulter (Third Person) und wandert in der Ich-Perspektive an die Kamera
+        var shoulder = new GameObject("ShoulderMount").transform;
+        shoulder.SetParent(model, false);
+        shoulder.localPosition = new Vector3(0.45f, 0.35f, 0f);
+
+        var hand = new GameObject("Hand").transform;
+        hand.SetParent(shoulder, false);
+
+        // Spitzhacke: Drehpunkt in der Hand, Stiel zeigt nach vorne
+        var pickaxe = new GameObject("Pickaxe").transform;
+        pickaxe.SetParent(hand, false);
+        pickaxe.localRotation = Quaternion.Euler(30f, 0f, 0f);
+
+        var handle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        handle.name = "Handle";
+        Object.DestroyImmediate(handle.GetComponent<Collider>());
+        handle.transform.SetParent(pickaxe, false);
+        handle.transform.localPosition = new Vector3(0f, 0f, 0.4f);
+        handle.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        handle.transform.localScale = new Vector3(0.06f, 0.4f, 0.06f);
+        handle.GetComponent<Renderer>().sharedMaterial = Mat("PickHandle", new Color(0.45f, 0.28f, 0.15f));
+
+        var head = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        head.name = "Head";
+        Object.DestroyImmediate(head.GetComponent<Collider>());
+        head.transform.SetParent(pickaxe, false);
+        head.transform.localPosition = new Vector3(0f, 0f, 0.8f);
+        head.transform.localScale = new Vector3(0.08f, 0.5f, 0.1f);
+        head.GetComponent<Renderer>().sharedMaterial = Mat("PickHead", new Color(0.6f, 0.62f, 0.66f));
+
+        // Bohrmaschine: Gehäuse + Bohrspitze, zeigt nach vorne (erst nach dem Kauf sichtbar)
+        var drill = new GameObject("Drill").transform;
+        drill.SetParent(hand, false);
+        drill.localPosition = new Vector3(0f, 0f, 0.1f);
+
+        var drillBody = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        drillBody.name = "DrillBody";
+        Object.DestroyImmediate(drillBody.GetComponent<Collider>());
+        drillBody.transform.SetParent(drill, false);
+        drillBody.transform.localPosition = new Vector3(0f, 0f, 0.25f);
+        drillBody.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        drillBody.transform.localScale = new Vector3(0.18f, 0.25f, 0.18f);
+        drillBody.GetComponent<Renderer>().sharedMaterial = Mat("DrillBody", new Color(1f, 0.75f, 0.1f));
+
+        var bit = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        bit.name = "Bit";
+        Object.DestroyImmediate(bit.GetComponent<Collider>());
+        bit.transform.SetParent(drill, false);
+        bit.transform.localPosition = new Vector3(0f, 0f, 0.65f);
+        bit.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        bit.transform.localScale = new Vector3(0.05f, 0.2f, 0.05f);
+        bit.GetComponent<Renderer>().sharedMaterial = Mat("PickHead", new Color(0.6f, 0.62f, 0.66f));
+
         var pivot = new GameObject("CamPivot").transform;
         pivot.SetParent(player.transform, false);
         pivot.localPosition = new Vector3(0f, 1.6f, 0f);
@@ -91,16 +144,27 @@ public static class SceneSetup
         Undo.SetTransformParent(cam.transform, pivot, "Szene");
         cam.transform.localPosition = new Vector3(0f, 0f, -5f);
         cam.transform.localRotation = Quaternion.identity;
+
+        // Platz für das Werkzeug in der Ich-Perspektive: rechts unten im Bild
+        var fpMount = new GameObject("FirstPersonMount").transform;
+        fpMount.SetParent(cam.transform, false);
+        fpMount.localPosition = new Vector3(0.3f, -0.22f, 0.45f);
+        fpMount.localRotation = Quaternion.Euler(-15f, -8f, 0f); // Hacke zeigt etwas nach oben und zur Bildmitte
         cam.clearFlags = CameraClearFlags.SolidColor; // schwarzer Weltraum
         cam.backgroundColor = Color.black;
         cam.nearClipPlane = 0.05f;
 
         Link(walker, "camPivot", pivot);
         Link(walker, "model", model);
+        Link(walker, "hand", hand);
+        Link(walker, "shoulderMount", shoulder);
+        Link(walker, "firstPersonMount", fpMount);
         Link(walker, "cam", cam.transform);
         Link(walker, "planet", moonGo.transform);
         Link(miner, "cam", cam.transform);
         Link(miner, "moon", moon);
+        Link(miner, "pickaxe", pickaxe);
+        Link(miner, "drill", drill);
         Link(station, "player", walker);
         Link(station, "miner", miner);
 

@@ -13,6 +13,7 @@ public class Station : MonoBehaviour
     {
         public string name, desc;
         public int cost, level;
+        public int maxLevel; // 0 = unbegrenzt
         public float costGrowth;
         public System.Action apply;
     }
@@ -33,6 +34,8 @@ public class Station : MonoBehaviour
     {
         upgrades = new[]
         {
+            new Upgrade { name = "Bohrmaschine", desc = "2.5x schneller abbauen (Taste 2)", cost = 150, maxLevel = 1,
+                          apply = () => { miner.HasDrill = true; miner.Select(Miner.Tool.Drill); } },
             new Upgrade { name = "Spitzhacke", desc = "+50% Abbautempo", cost = 50, costGrowth = 1.7f,
                           apply = () => miner.Power *= 1.5f },
             new Upgrade { name = "Bohrkopf", desc = "+0.4 m Grabradius", cost = 80, costGrowth = 1.8f,
@@ -78,12 +81,13 @@ public class Station : MonoBehaviour
 
         if (!open) return;
 
-        GUILayout.BeginArea(new Rect(Screen.width / 2f - 220f, Screen.height / 2f - 150f, 440f, 300f), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(Screen.width / 2f - 220f, Screen.height / 2f - 175f, 440f, 350f), GUI.skin.box);
         GUILayout.Label("STATIONS-SHOP", HudStyle);
         foreach (var u in upgrades)
         {
-            if (GUILayout.Button($"{u.name} (Stufe {u.level}) – {u.desc} – {u.cost} $", GUILayout.Height(40f))
-                && money >= u.cost)
+            bool maxed = u.maxLevel > 0 && u.level >= u.maxLevel;
+            string label = maxed ? $"{u.name} – GEKAUFT" : $"{u.name} (Stufe {u.level}) – {u.desc} – {u.cost} $";
+            if (GUILayout.Button(label, GUILayout.Height(40f)) && !maxed && money >= u.cost)
             {
                 money -= u.cost;
                 u.level++;

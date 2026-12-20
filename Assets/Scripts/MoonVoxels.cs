@@ -2,13 +2,13 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Glatter Mond (Surface Nets): Ein Dichte-Gitter (>0 = fest) wird zu einer weichen Oberfläche vermascht.
-// Abbauen = Kugel aus dem Gitter herausschneiden + betroffene Chunks neu bauen.
+// Abbauen = Dichte in einer Kugel verringern + betroffene Chunks neu bauen.
 public class MoonVoxels : MonoBehaviour
 {
     public enum Mat : byte { Dust, Stone, Iron, Gold, Crystal }
 
     public static readonly string[] Names = { "Staub", "Stein", "Eisen", "Gold", "Kristall" };
-    public static readonly int[] Values = { 1, 2, 8, 25, 80 };
+    public static readonly int[] Values = { 1, 3, 10, 30, 100 };
     public static readonly float[] Hardness = { 0.7f, 1f, 1.8f, 2.6f, 4f };
 
     static readonly Color[] Colors =
@@ -20,16 +20,21 @@ public class MoonVoxels : MonoBehaviour
         new(0.35f, 0.95f, 1.00f), // Kristall
     };
 
+    public static Color ColorOf(Mat m) => Colors[(int)m];
+
     [SerializeField] int radius = 50;
     [SerializeField] int seed = 7;
+    [SerializeField] int boulderCount = 60;
 
     const int ChunkSize = 16;
+    const int Margin = 22; // Platz für Berge über dem Grundradius
     int n;          // Gitterpunkte pro Achse
     float half;     // Gitterpunkt i liegt bei lokaler Koordinate i - half
     float[] density;
     byte[] mats;
     MeshFilter[,,] chunks;
     int chunkCount;
+    Vector3 oHills, oRidge, oDetail, oIron, oGold, oCrystal, oBoulder;
 
     public int Radius => radius;
     public int TotalSolid { get; private set; }
@@ -58,16 +63,29 @@ public class MoonVoxels : MonoBehaviour
         }
     }
 
+    // Ungefähr "Meter unter der Oberfläche" (negativ = Luft)
+    float BaseDensity(Vector3 p)
+    {
+        float r = p.magnitude;
+        Vector3 s = (r > 0.001f ? p / r : Vector3.up) * radius; // Höhe hängt von der Richtung ab = echte Berge
+        float hills = (Noise(s * 0.04f + oHills) - 0.5f) * 6f;
+        float ridge = 1f - Mathf.Abs(Noise(s * 0.025f + oRidge) * 2f - 1f);
+        float mountains = Mathf.Pow(ridge, 4f) * 14f; // scharfe Bergkämme
+        float detail = (Noise(p * 0.15f + oDetail) - 0.5f) * 1.5f;
+        return radius - r + hills + mountains + detail;
+    }
+
     void Generate()
     {
-        n = 2 * (radius + 12) + 1;
+        n = 2 * (radius + Margin) + 1;
         half = (n - 1) / 2f;
         density = new float[n * n * n];
         mats = new byte[n * n * n];
 
         var rng = new System.Random(seed);
         Vector3 Offset() => new((float)rng.NextDouble() * 1000f, (float)rng.NextDouble() * 1000f, (float)rng.NextDouble() * 1000f);
-        Vector3 oShape = Offset(), oDetail = Offset(), oIron = Offset(), oGold = Offset(), oCrystal = Offset();
+        oHills = Offset(); oRidge = Offset(); oDetail = Offset();
+        oIron = Offset(); oGold = Offset(); oCrystal = Offset(); oBoulder = Offset();
 
         for (int x = 0; x < n; x++)
         for (int y = 0; y < n; y++)
@@ -75,22 +93,57 @@ public class MoonVoxels : MonoBehaviour
         {
             int i = Idx(x, y, z);
             Vector3 p = Pos(x, y, z);
-            float r = p.magnitude;
+            float d = BaseDensity(p);
 
             bool border = x == 0 || y == 0 || z == 0 || x == n - 1 || y == n - 1 || z == n - 1;
-            float d = radius - r
-                      + (Noise(p * 0.04f + oShape) - 0.5f) * 8f    // grosse Hügel
-                      + (Noise(p * 0.15f + oDetail) - 0.5f) * 2f;  // kleine Unebenheiten
-            density[i] = border ? -1f : d; // Rand bleibt immer leer
+            // Auf -1..1 begrenzt: sonst wäre tiefer Boden "dicker" und das Graben würde mit der Tiefe immer langsamer
+            density[i] = border ? -1f : Mathf.Clamp(d, -1f, 1f); // Rand bleibt immer leer
 
-            float depth = radius - r;
-            Mat m = depth < 3f ? Mat.Dust : Mat.Stone;
-            if (r < 8f || (depth > 35f && Noise(p * 0.2f + oCrystal) > 0.75f)) m = Mat.Crystal;
-            else if (depth > 18f && Noise(p * 0.15f + oGold) > 0.74f) m = Mat.Gold;
-            else if (depth > 5f && Noise(p * 0.12f + oIron) > 0.70f) m = Mat.Iron;
+            Mat m = d < 2.5f ? Mat.Dust : Mat.Stone; // d = Tiefe unter der Oberfläche
+            if (p.magnitude < 8f || (d > 35f && Noise(p * 0.2f + oCrystal) > 0.75f)) m = Mat.Crystal;
+            else if (d > 18f && Noise(p * 0.15f + oGold) > 0.74f) m = Mat.Gold;
+            else if (d > 5f && Noise(p * 0.12f + oIron) > 0.70f) m = Mat.Iron;
             mats[i] = (byte)m;
+        }
 
-            if (density[i] > 0f) TotalSolid++;
+        for (int b = 0; b < boulderCount; b++) StampBoulder(rng);
+
+        TotalSolid = 0;
+        foreach (float d in density) if (d > 0f) TotalSolid++;
+    }
+
+    // Halb eingegrabener Felsbrocken auf der Oberfläche – manche voller Eisen
+    void StampBoulder(System.Random rng)
+    {
+        Vector3 dir;
+        do dir = new Vector3((float)rng.NextDouble() * 2f - 1f, (float)rng.NextDouble() * 2f - 1f, (float)rng.NextDouble() * 2f - 1f);
+        while (dir.sqrMagnitude > 1f || dir.sqrMagnitude < 0.01f);
+        dir.Normalize();
+
+        // Oberfläche in dieser Richtung per Halbierungssuche finden
+        float lo = radius - 20f, hi = radius + Margin - 2f;
+        for (int k = 0; k < 20; k++)
+        {
+            float mid = (lo + hi) / 2f;
+            if (BaseDensity(dir * mid) > 0f) lo = mid; else hi = mid;
+        }
+
+        float br = 1f + (float)rng.NextDouble() * 1.8f;
+        Vector3 center = dir * (lo + br * 0.3f);
+        byte bm = (byte)(rng.NextDouble() < 0.25 ? Mat.Iron : Mat.Stone);
+
+        Vector3 g = center + Vector3.one * half; // Gitterkoordinaten
+        int r = Mathf.CeilToInt(br + 1f);
+        for (int x = Mathf.Max(1, (int)g.x - r); x <= Mathf.Min(n - 2, (int)g.x + r); x++)
+        for (int y = Mathf.Max(1, (int)g.y - r); y <= Mathf.Min(n - 2, (int)g.y + r); y++)
+        for (int z = Mathf.Max(1, (int)g.z - r); z <= Mathf.Min(n - 2, (int)g.z + r); z++)
+        {
+            Vector3 p = Pos(x, y, z);
+            float bd = br - Vector3.Distance(p, center) + (Noise(p * 0.6f + oBoulder) - 0.5f) * 0.8f; // unförmig statt Kugel
+            int i = Idx(x, y, z);
+            if (bd <= density[i]) continue;
+            if (bd > 0f && density[i] <= 0f) mats[i] = bm;
+            density[i] = Mathf.Clamp(bd, -1f, 1f);
         }
     }
 
@@ -113,7 +166,7 @@ public class MoonVoxels : MonoBehaviour
             int i = Idx(x, y, z);
             float dist = Vector3.Distance(new Vector3(x, y, z), c);
             if (dist >= digRadius) continue;
-            float carved = density[i] - strength * (1f - dist / digRadius);
+            float carved = Mathf.Max(-1f, density[i] - strength * (1f - dist / digRadius));
 
             bool wasSolid = density[i] > 0f;
             if (wasSolid && units >= maxUnits) continue;

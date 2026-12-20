@@ -10,6 +10,9 @@ public class PlanetPlayer : MonoBehaviour
     [SerializeField] Transform camPivot; // wird beim Start vom Spieler gelöst und folgt ihm
     [SerializeField] Transform cam;
     [SerializeField] Transform model;    // sichtbare Figur, neigt sich in Flugrichtung
+    [SerializeField] Transform hand;             // hält das Werkzeug
+    [SerializeField] Transform shoulderMount;    // Hand-Platz in Third Person (an der Figur)
+    [SerializeField] Transform firstPersonMount; // Hand-Platz in der Ich-Perspektive (an der Kamera)
     [SerializeField] Transform planet;
     [SerializeField] float planetRadius = 50f;
     [SerializeField] float surfaceGravity = 6f;
@@ -18,6 +21,7 @@ public class PlanetPlayer : MonoBehaviour
     [SerializeField] float airAccel = 4f;
     [SerializeField] float jetSpeed = 12f;
     [SerializeField] float jetAccel = 18f;
+    [SerializeField] float diveBonus = 0.8f; // +80% Tempo, wenn man direkt auf den Mond zufliegt
     [SerializeField] float maxTilt = 100f;
     [SerializeField] float tiltSmoothing = 8f;
     [SerializeField] float mouseSensitivity = 0.1f;
@@ -28,7 +32,11 @@ public class PlanetPlayer : MonoBehaviour
     Rigidbody rb;
     Quaternion heading; // Blickrichtung ohne Neigung, "oben" = weg vom Mond
     float pitch;
-    bool grounded, jumpRequested, thirdPerson = true;
+    float shake;
+    bool grounded, jumpRequested, thirdPerson = true, showingFirstPerson;
+
+    // Kurzes Kamera-Rucken, z. B. beim Zuschlagen
+    public void Shake(float amount) => shake = Mathf.Max(shake, amount);
 
     Vector3 Up => (transform.position - planet.position).normalized;
 
@@ -66,7 +74,6 @@ public class PlanetPlayer : MonoBehaviour
         if (kb.vKey.wasPressedThisFrame)
         {
             thirdPerson = !thirdPerson;
-            model.gameObject.SetActive(thirdPerson); // in der Ich-Perspektive nicht die eigene Figur sehen
         }
 
         if (kb.escapeKey.wasPressedThisFrame) Cursor.lockState = CursorLockMode.None;
@@ -82,7 +89,18 @@ public class PlanetPlayer : MonoBehaviour
         if (dist > 0f && Physics.SphereCast(camPivot.position, 0.25f, back, out var hit, dist,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             dist = Mathf.Max(0f, hit.distance - 0.1f);
-        cam.SetPositionAndRotation(camPivot.position + back * dist, camPivot.rotation);
+
+        // Ist es hinter dem Spieler zu eng, rutscht die Kamera in den Kopf -> dann wie Ich-Perspektive zeigen
+        bool fp = !thirdPerson || dist < (showingFirstPerson ? 1.5f : 1f); // Abstand-Lücke verhindert Flackern
+        if (fp != showingFirstPerson)
+        {
+            showingFirstPerson = fp;
+            hand.SetParent(fp ? firstPersonMount : shoulderMount, false); // Werkzeug wandert zur Kamera
+            model.gameObject.SetActive(!fp);                              // eigene Figur ausblenden
+        }
+
+        shake = Mathf.Lerp(shake, 0f, 1f - Mathf.Exp(-15f * Time.deltaTime));
+        cam.SetPositionAndRotation(camPivot.position + back * dist + Random.insideUnitSphere * shake, camPivot.rotation);
 
         // Figur neigt sich in Bewegungsrichtung – je schneller, desto stärker
         Quaternion tilt = Quaternion.identity;
@@ -126,8 +144,9 @@ public class PlanetPlayer : MonoBehaviour
         Vector3 vel = rb.linearVelocity;
         if (jet)
         {
-            // Jetpack: fliegt dorthin, wo die Kamera hinschaut
-            vel = Vector3.MoveTowards(vel, cam.forward * jetSpeed, jetAccel * Time.fixedDeltaTime);
+            // Jetpack: fliegt dorthin, wo die Kamera hinschaut – Richtung Mond schneller (Sturzflug)
+            float boost = 1f + diveBonus * Mathf.Max(0f, Vector3.Dot(cam.forward, -up));
+            vel = Vector3.MoveTowards(vel, cam.forward * jetSpeed * boost, jetAccel * boost * Time.fixedDeltaTime);
         }
         else if (grounded)
         {
