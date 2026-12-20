@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Laufen auf einer Kugel: Die Schwerkraft zeigt zur Mondmitte und wird mit der Entfernung schwächer.
+// Laufen auf einer Kugel: Die Schwerkraft zeigt zur Planetenmitte und wird mit der Entfernung schwächer.
 // Leertaste = springen, Shift halten = Jetpack in Blickrichtung (unbegrenzt), V = Ich-/Third-Person.
 // Kamera dreht mit voller Bildrate (Update), die Physik folgt ihr im FixedUpdate – so ruckelt nichts.
 [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
@@ -13,6 +13,7 @@ public class PlanetPlayer : MonoBehaviour
     [SerializeField] Transform hand;             // hält das Werkzeug
     [SerializeField] Transform shoulderMount;    // Hand-Platz in Third Person (an der Figur)
     [SerializeField] Transform firstPersonMount; // Hand-Platz in der Ich-Perspektive (an der Kamera)
+    [SerializeField] Light headlamp;             // Stirnlampe, L = an/aus
     [SerializeField] Transform planet;
     [SerializeField] float planetRadius = 50f;
     [SerializeField] float surfaceGravity = 6f;
@@ -21,7 +22,7 @@ public class PlanetPlayer : MonoBehaviour
     [SerializeField] float airAccel = 4f;
     [SerializeField] float jetSpeed = 12f;
     [SerializeField] float jetAccel = 18f;
-    [SerializeField] float diveBonus = 0.8f; // +80% Tempo, wenn man direkt auf den Mond zufliegt
+    [SerializeField] float diveBonus = 0.8f; // +80% Tempo, wenn man direkt auf den Mars zufliegt
     [SerializeField] float maxTilt = 100f;
     [SerializeField] float tiltSmoothing = 8f;
     [SerializeField] float mouseSensitivity = 0.1f;
@@ -30,7 +31,8 @@ public class PlanetPlayer : MonoBehaviour
     public float JetSpeed { get => jetSpeed; set => jetSpeed = value; }
 
     Rigidbody rb;
-    Quaternion heading; // Blickrichtung ohne Neigung, "oben" = weg vom Mond
+    Miner miner;
+    Quaternion heading; // Blickrichtung ohne Neigung, "oben" = weg vom Planeten
     float pitch;
     float shake;
     bool grounded, jumpRequested, thirdPerson = true, showingFirstPerson;
@@ -38,11 +40,24 @@ public class PlanetPlayer : MonoBehaviour
     // Kurzes Kamera-Rucken, z. B. beim Zuschlagen
     public void Shake(float amount) => shake = Mathf.Max(shake, amount);
 
+    // Im Shop: Spieler steht still und fliegt nicht weiter
+    public void SetFrozen(bool frozen)
+    {
+        if (frozen)
+        {
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
+        rb.isKinematic = frozen;
+        enabled = !frozen;
+    }
+
     Vector3 Up => (transform.position - planet.position).normalized;
 
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
+        miner = GetComponent<Miner>();
         rb.useGravity = false;
         rb.constraints = RigidbodyConstraints.FreezeRotation;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
@@ -75,6 +90,7 @@ public class PlanetPlayer : MonoBehaviour
         {
             thirdPerson = !thirdPerson;
         }
+        if (kb.lKey.wasPressedThisFrame) headlamp.enabled = !headlamp.enabled;
 
         if (kb.escapeKey.wasPressedThisFrame) Cursor.lockState = CursorLockMode.None;
         if (mouse.leftButton.wasPressedThisFrame) Cursor.lockState = CursorLockMode.Locked;
@@ -97,6 +113,7 @@ public class PlanetPlayer : MonoBehaviour
             showingFirstPerson = fp;
             hand.SetParent(fp ? firstPersonMount : shoulderMount, false); // Werkzeug wandert zur Kamera
             model.gameObject.SetActive(!fp);                              // eigene Figur ausblenden
+            if (miner != null) miner.FirstPersonView = fp;                // andere Haltung im Bild
         }
 
         shake = Mathf.Lerp(shake, 0f, 1f - Mathf.Exp(-15f * Time.deltaTime));
@@ -122,7 +139,7 @@ public class PlanetPlayer : MonoBehaviour
         float r = toPlayer.magnitude;
         Vector3 up = toPlayer / r;
 
-        // Körper schaut in Kamerarichtung, steht senkrecht zur Mondoberfläche
+        // Körper schaut in Kamerarichtung, steht senkrecht zur Planetenoberfläche
         Vector3 fwd = Vector3.ProjectOnPlane(heading * Vector3.forward, up);
         if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.ProjectOnPlane(rb.rotation * Vector3.forward, up);
         Quaternion rot = Quaternion.LookRotation(fwd, up);
@@ -144,7 +161,7 @@ public class PlanetPlayer : MonoBehaviour
         Vector3 vel = rb.linearVelocity;
         if (jet)
         {
-            // Jetpack: fliegt dorthin, wo die Kamera hinschaut – Richtung Mond schneller (Sturzflug)
+            // Jetpack: fliegt dorthin, wo die Kamera hinschaut – Richtung Mars schneller (Sturzflug)
             float boost = 1f + diveBonus * Mathf.Max(0f, Vector3.Dot(cam.forward, -up));
             vel = Vector3.MoveTowards(vel, cam.forward * jetSpeed * boost, jetAccel * boost * Time.fixedDeltaTime);
         }
