@@ -3,11 +3,13 @@ using UnityEngine.InputSystem;
 
 // Laufen auf einer Kugel: Die Schwerkraft zeigt zur Mondmitte und wird mit der Entfernung schwächer.
 // Leertaste = springen, Shift halten = Jetpack in Blickrichtung (unbegrenzt), V = Ich-/Third-Person.
+// Kamera dreht mit voller Bildrate (Update), die Physik folgt ihr im FixedUpdate – so ruckelt nichts.
 [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
 public class PlanetPlayer : MonoBehaviour
 {
-    [SerializeField] Transform camPivot; // Kopfhöhe, dreht hoch/runter
+    [SerializeField] Transform camPivot; // wird beim Start vom Spieler gelöst und folgt ihm
     [SerializeField] Transform cam;
+    [SerializeField] Transform model;    // sichtbare Figur, neigt sich in Flugrichtung
     [SerializeField] Transform planet;
     [SerializeField] float planetRadius = 50f;
     [SerializeField] float surfaceGravity = 6f;
@@ -15,15 +17,20 @@ public class PlanetPlayer : MonoBehaviour
     [SerializeField] float jumpSpeed = 5f;
     [SerializeField] float airAccel = 4f;
     [SerializeField] float jetSpeed = 12f;
-    [SerializeField] float jetAccel = 15f;
+    [SerializeField] float jetAccel = 18f;
+    [SerializeField] float maxTilt = 100f;
+    [SerializeField] float tiltSmoothing = 8f;
     [SerializeField] float mouseSensitivity = 0.1f;
     [SerializeField] float thirdPersonDistance = 5f;
 
     public float JetSpeed { get => jetSpeed; set => jetSpeed = value; }
 
     Rigidbody rb;
-    float pitch, yaw;
+    Quaternion heading; // Blickrichtung ohne Neigung, "oben" = weg vom Mond
+    float pitch;
     bool grounded, jumpRequested, thirdPerson = true;
+
+    Vector3 Up => (transform.position - planet.position).normalized;
 
     void Awake()
     {
@@ -32,7 +39,14 @@ public class PlanetPlayer : MonoBehaviour
         rb.constraints = RigidbodyConstraints.FreezeRotation;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        heading = transform.rotation;
+        camPivot.SetParent(null, true);
         Cursor.lockState = CursorLockMode.Locked;
+    }
+
+    void OnDestroy()
+    {
+        if (camPivot != null) Destroy(camPivot.gameObject);
     }
 
     void OnDisable() => jumpRequested = false;
@@ -44,12 +58,16 @@ public class PlanetPlayer : MonoBehaviour
         if (kb == null || mouse == null) return;
 
         Vector2 look = mouse.delta.ReadValue() * mouseSensitivity;
-        yaw += look.x;
+        heading = Quaternion.FromToRotation(heading * Vector3.up, Up) * heading;
+        heading *= Quaternion.Euler(0f, look.x, 0f);
         pitch = Mathf.Clamp(pitch - look.y, -85f, 85f);
-        camPivot.localEulerAngles = new Vector3(pitch, 0f, 0f);
 
         if (grounded && kb.spaceKey.wasPressedThisFrame) jumpRequested = true;
-        if (kb.vKey.wasPressedThisFrame) thirdPerson = !thirdPerson;
+        if (kb.vKey.wasPressedThisFrame)
+        {
+            thirdPerson = !thirdPerson;
+            model.gameObject.SetActive(thirdPerson); // in der Ich-Perspektive nicht die eigene Figur sehen
+        }
 
         if (kb.escapeKey.wasPressedThisFrame) Cursor.lockState = CursorLockMode.None;
         if (mouse.leftButton.wasPressedThisFrame) Cursor.lockState = CursorLockMode.Locked;
@@ -57,13 +75,26 @@ public class PlanetPlayer : MonoBehaviour
 
     void LateUpdate()
     {
-        // Kamera hinter den Spieler, aber nicht durch Wände
+        // Kamera: folgt der (interpolierten) Spielerposition, hinter dem Kopf, nicht durch Wände
+        camPivot.SetPositionAndRotation(transform.position + Up * 1.6f, heading * Quaternion.Euler(pitch, 0f, 0f));
         float dist = thirdPerson ? thirdPersonDistance : 0f;
         Vector3 back = -camPivot.forward;
         if (dist > 0f && Physics.SphereCast(camPivot.position, 0.25f, back, out var hit, dist,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             dist = Mathf.Max(0f, hit.distance - 0.1f);
         cam.SetPositionAndRotation(camPivot.position + back * dist, camPivot.rotation);
+
+        // Figur neigt sich in Bewegungsrichtung – je schneller, desto stärker
+        Quaternion tilt = Quaternion.identity;
+        Vector3 localVel = transform.InverseTransformDirection(rb.linearVelocity);
+        if (!grounded && localVel.magnitude > 1f)
+        {
+            Vector3 dir = localVel.normalized;
+            Vector3 axis = Vector3.Cross(Vector3.up, dir);
+            float angle = Mathf.Min(Vector3.Angle(Vector3.up, dir), maxTilt) * Mathf.Clamp01(localVel.magnitude / jetSpeed);
+            if (axis.sqrMagnitude > 0.001f) tilt = Quaternion.AngleAxis(angle, axis.normalized); // nach unten: Füsse voran, keine Neigung
+        }
+        model.localRotation = Quaternion.Slerp(model.localRotation, tilt, 1f - Mathf.Exp(-tiltSmoothing * Time.deltaTime));
     }
 
     void FixedUpdate()
@@ -73,9 +104,10 @@ public class PlanetPlayer : MonoBehaviour
         float r = toPlayer.magnitude;
         Vector3 up = toPlayer / r;
 
-        // An der Oberfläche ausrichten + Mausdrehung anwenden
-        Quaternion rot = Quaternion.FromToRotation(rb.rotation * Vector3.up, up) * rb.rotation * Quaternion.Euler(0f, yaw, 0f);
-        yaw = 0f;
+        // Körper schaut in Kamerarichtung, steht senkrecht zur Mondoberfläche
+        Vector3 fwd = Vector3.ProjectOnPlane(heading * Vector3.forward, up);
+        if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.ProjectOnPlane(rb.rotation * Vector3.forward, up);
+        Quaternion rot = Quaternion.LookRotation(fwd, up);
         rb.MoveRotation(rot);
 
         grounded = Physics.SphereCast(rb.position + up * 0.6f, 0.35f, -up, out _, 0.35f,

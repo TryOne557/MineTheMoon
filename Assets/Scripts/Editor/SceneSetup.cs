@@ -7,7 +7,7 @@ using UnityEngine;
 public static class SceneSetup
 {
     const int MoonRadius = 50;        // muss zu MoonVoxels.radius passen
-    const float StationHeight = 200f; // über der Mondoberfläche, ca. 20 s Flug
+    const float StationHeight = 75f;  // über der Mondoberfläche, ca. 6–7 s Flug
 
     [MenuItem("Mine the Moon/Szene aufbauen")]
     static void Build()
@@ -57,20 +57,23 @@ public static class SceneSetup
         player.layer = 2; // "Ignore Raycast": Graben und Kamera treffen nicht die eigene Figur
         Undo.RegisterCreatedObjectUndo(player, "Szene");
 
-        // Sichtbare Figur (ohne Collider) mit Visier, damit man sieht, wohin sie schaut
+        // Sichtbare Figur (ohne Collider) mit Visier. "Model" sitzt in der Körpermitte, damit die Neigung natürlich aussieht.
+        var model = new GameObject("Model").transform;
+        model.SetParent(player.transform, false);
+        model.localPosition = new Vector3(0f, 0.9f, 0f);
+
         var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         body.name = "Body";
         Object.DestroyImmediate(body.GetComponent<Collider>());
-        body.transform.SetParent(player.transform, false);
-        body.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+        body.transform.SetParent(model, false);
         body.transform.localScale = new Vector3(0.8f, 0.9f, 0.8f);
         body.GetComponent<Renderer>().sharedMaterial = Mat("Suit", new Color(0.95f, 0.95f, 0.95f));
 
         var visor = GameObject.CreatePrimitive(PrimitiveType.Cube);
         visor.name = "Visor";
         Object.DestroyImmediate(visor.GetComponent<Collider>());
-        visor.transform.SetParent(player.transform, false);
-        visor.transform.localPosition = new Vector3(0f, 1.45f, 0.35f);
+        visor.transform.SetParent(model, false);
+        visor.transform.localPosition = new Vector3(0f, 0.55f, 0.35f);
         visor.transform.localScale = new Vector3(0.5f, 0.22f, 0.1f);
         visor.GetComponent<Renderer>().sharedMaterial = Mat("Visor", new Color(0.1f, 0.3f, 0.8f));
 
@@ -93,6 +96,7 @@ public static class SceneSetup
         cam.nearClipPlane = 0.05f;
 
         Link(walker, "camPivot", pivot);
+        Link(walker, "model", model);
         Link(walker, "cam", cam.transform);
         Link(walker, "planet", moonGo.transform);
         Link(miner, "cam", cam.transform);

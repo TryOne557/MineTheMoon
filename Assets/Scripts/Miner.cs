@@ -6,10 +6,11 @@ public class Miner : MonoBehaviour
 {
     [SerializeField] Transform cam;
     [SerializeField] MoonVoxels moon;
-    [SerializeField] float reach = 5f; // vom Spieler aus gemessen
+    [SerializeField] float reach = 5f;      // vom Spieler aus gemessen
+    [SerializeField] float digSpeed = 0.6f; // Meter pro Sekunde in Stein mit der Start-Spitzhacke
 
     public float Power { get; set; } = 1f;
-    public float DigRadius { get; set; } = 1.3f;
+    public float DigRadius { get; set; } = 1.2f;
     public int Capacity { get; set; } = 150;
     public int CargoCount { get; private set; }
     public int CargoValue { get; private set; }
@@ -42,10 +43,12 @@ public class Miner : MonoBehaviour
             return;
         }
 
+        // 10 Schläge pro Sekunde, jeder trägt etwas ab – härteres Material = weniger pro Schlag
+        cooldown = 0.1f;
         var mat = moon.MaterialAt(hit.point - hit.normal * 0.5f);
-        cooldown = MoonVoxels.Hardness[(int)mat] / (Power * 4f); // härteres Material = langsamer
+        float strength = digSpeed * 0.1f * Power / MoonVoxels.Hardness[(int)mat];
 
-        var removed = moon.Dig(hit.point, DigRadius, Capacity - CargoCount);
+        var removed = moon.Dig(hit.point, DigRadius, strength, Capacity - CargoCount);
         for (int i = 0; i < removed.Length; i++)
         {
             CargoCount += removed[i];

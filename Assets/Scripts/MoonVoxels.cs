@@ -9,7 +9,7 @@ public class MoonVoxels : MonoBehaviour
 
     public static readonly string[] Names = { "Staub", "Stein", "Eisen", "Gold", "Kristall" };
     public static readonly int[] Values = { 1, 2, 8, 25, 80 };
-    public static readonly float[] Hardness = { 0.5f, 1f, 1.8f, 2.6f, 4f };
+    public static readonly float[] Hardness = { 0.7f, 1f, 1.8f, 2.6f, 4f };
 
     static readonly Color[] Colors =
     {
@@ -94,9 +94,9 @@ public class MoonVoxels : MonoBehaviour
         }
     }
 
-    // Gräbt eine Kugel aus. Gibt pro Material zurück, wie viele Gitterpunkte entfernt wurden.
-    // maxUnits begrenzt die Menge (voller Rucksack).
-    public int[] Dig(Vector3 worldPoint, float digRadius, int maxUnits)
+    // Trägt den Boden in einer Kugel um "strength" ab (in der Mitte voll, am Rand weniger).
+    // Gibt pro Material zurück, wie viele Gitterpunkte ganz entfernt wurden. maxUnits = Platz im Rucksack.
+    public int[] Dig(Vector3 worldPoint, float digRadius, float strength, int maxUnits)
     {
         var removed = new int[Colors.Length];
         Vector3 c = transform.InverseTransformPoint(worldPoint) + Vector3.one * half;
@@ -111,8 +111,9 @@ public class MoonVoxels : MonoBehaviour
         for (int z = z0; z <= z1; z++)
         {
             int i = Idx(x, y, z);
-            float carved = Vector3.Distance(new Vector3(x, y, z), c) - digRadius;
-            if (carved >= density[i]) continue;
+            float dist = Vector3.Distance(new Vector3(x, y, z), c);
+            if (dist >= digRadius) continue;
+            float carved = density[i] - strength * (1f - dist / digRadius);
 
             bool wasSolid = density[i] > 0f;
             if (wasSolid && units >= maxUnits) continue;
